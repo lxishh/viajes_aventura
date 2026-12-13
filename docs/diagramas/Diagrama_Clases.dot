@@ -1,0 +1,102 @@
+digraph Clases {
+  graph [rankdir=TB, splines=ortho, nodesep=0.5, ranksep=0.8, fontname="DejaVu Sans", bgcolor="white", pad=0.3, dpi=130];
+  node  [shape=plain, fontname="DejaVu Sans", fontsize=10];
+  edge  [fontname="DejaVu Sans", fontsize=9, color="#333333"];
+
+  SistemaAgencia [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEF4FF">
+    <tr><td bgcolor="#C9D9F5"><b>SistemaAgencia</b></td></tr><hr/>
+    <tr><td align="left">- usuario_actual: Usuario</td></tr><hr/>
+    <tr><td align="left">+ iniciar(): None<br align="left"/>- mostrar_menu_principal(): None<br align="left"/>- ejecutar_menu_usuario(): None<br align="left"/>- cerrar_sesion(): None<br align="left"/></td></tr></table>>];
+
+  ServicioAutenticacion [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEF4FF">
+    <tr><td bgcolor="#C9D9F5"><b>ServicioAutenticacion</b></td></tr><hr/>
+    <tr><td align="left">- bd: GestorBaseDatos<br align="left"/>- costo_bcrypt: int<br align="left"/>- intentos_fallidos: int<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ registrar_cliente(nombre, email, password): Cliente<br align="left"/>+ crear_administrador(nombre, email, password): Administrador<br align="left"/>+ iniciar_sesion(email, password): Usuario<br align="left"/>- generar_hash(password): bytes<br align="left"/>- verificar_hash(password, hash): bool<br align="left"/></td></tr></table>>];
+
+  GestorDestinos [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEF4FF">
+    <tr><td bgcolor="#C9D9F5"><b>GestorDestinos</b></td></tr><hr/>
+    <tr><td align="left">- bd: GestorBaseDatos</td></tr><hr/>
+    <tr><td align="left">+ registrar(destino): int<br align="left"/>+ listar(): list<br align="left"/>+ buscar_por_id(id_destino): Destino<br align="left"/>+ modificar(destino): None<br align="left"/>+ eliminar(id_destino): None<br align="left"/></td></tr></table>>];
+
+  GestorPaquetes [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEF4FF">
+    <tr><td bgcolor="#C9D9F5"><b>GestorPaquetes</b></td></tr><hr/>
+    <tr><td align="left">- bd: GestorBaseDatos</td></tr><hr/>
+    <tr><td align="left">+ crear(paquete): int<br align="left"/>+ listar_todos(): list<br align="left"/>+ listar_disponibles(): list<br align="left"/>+ buscar_por_id(id_paquete): PaqueteTuristico<br align="left"/>+ modificar(paquete): None<br align="left"/>+ eliminar(id_paquete): None<br align="left"/></td></tr></table>>];
+
+  GestorReservas [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEF4FF">
+    <tr><td bgcolor="#C9D9F5"><b>GestorReservas</b></td></tr><hr/>
+    <tr><td align="left">- bd: GestorBaseDatos<br align="left"/>- gestor_paquetes: GestorPaquetes<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ crear_reserva(cliente, paquete, cantidad): Reserva<br align="left"/>+ historial_cliente(id_cliente): list<br align="left"/>+ listar_todas(): list<br align="left"/>+ cancelar(id_reserva, cliente): Reserva<br align="left"/></td></tr></table>>];
+
+  Usuario [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><i>«abstract»</i><br/><b><i>Usuario</i></b></td></tr><hr/>
+    <tr><td align="left"># id_usuario: int<br align="left"/># nombre: str<br align="left"/># email: str<br align="left"/># password_hash: bytes<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ es_admin(): bool<br align="left"/>+ <i>obtener_menu(): list</i><br align="left"/></td></tr></table>>];
+
+  Administrador [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><b>Administrador</b></td></tr><hr/>
+    <tr><td align="left">+ obtener_menu(): list</td></tr></table>>];
+
+  Cliente [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><b>Cliente</b></td></tr><hr/>
+    <tr><td align="left">+ obtener_menu(): list</td></tr></table>>];
+
+  Destino [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><b>Destino</b></td></tr><hr/>
+    <tr><td align="left">- id_destino: int<br align="left"/>- nombre: str<br align="left"/>- pais: str<br align="left"/>- descripcion: str<br align="left"/>- costo_base: float<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ validar(): None<br align="left"/>+ mostrar_detalle(): str<br align="left"/></td></tr></table>>];
+
+  PaqueteTuristico [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><b>PaqueteTuristico</b></td></tr><hr/>
+    <tr><td align="left">- id_paquete: int<br align="left"/>- nombre: str<br align="left"/>- fecha_inicio: date<br align="left"/>- fecha_fin: date<br align="left"/>- cupos_totales: int<br align="left"/>- cupos_disponibles: int<br align="left"/>- destinos: list[Destino]<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ definir_fechas(inicio, fin): None<br align="left"/>+ cambiar_cupos_totales(nuevo_total): None<br align="left"/>+ agregar_destino(destino): None<br align="left"/>+ quitar_destino(id_destino): None<br align="left"/>+ limpiar_destinos(): None<br align="left"/>+ calcular_costo(): float<br align="left"/>+ esta_disponible(cantidad): bool<br align="left"/>+ descontar_cupos(cantidad): None<br align="left"/>+ devolver_cupos(cantidad): None<br align="left"/>+ validar(): None<br align="left"/>+ mostrar_detalle(): str<br align="left"/></td></tr></table>>];
+
+  Reserva [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#FFF7E6">
+    <tr><td bgcolor="#F5DFB0"><b>Reserva</b></td></tr><hr/>
+    <tr><td align="left">- id_reserva: int<br align="left"/>- cliente: Cliente<br align="left"/>- paquete: PaqueteTuristico<br align="left"/>- cantidad_personas: int<br align="left"/>- monto_total: float<br align="left"/>- fecha_reserva: datetime<br align="left"/>- estado: str<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ calcular_monto(): float<br align="left"/>+ confirmar(): None<br align="left"/>+ cancelar(): None<br align="left"/></td></tr></table>>];
+
+  Validador [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#EEFBEE">
+    <tr><td bgcolor="#C8EBC8"><i>«utility»</i><br/><b>Validador</b></td></tr><hr/>
+    <tr><td align="left"><u>+ validar_texto(valor, campo, max_len): str</u><br align="left"/><u>+ validar_email(email): str</u><br align="left"/><u>+ validar_password(password): str</u><br align="left"/><u>+ validar_entero_positivo(valor, campo, maximo): int</u><br align="left"/><u>+ validar_decimal_positivo(valor, campo): float</u><br align="left"/><u>+ validar_fecha(valor, campo): date</u><br align="left"/></td></tr></table>>];
+
+  GestorBaseDatos [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#F2F2F2">
+    <tr><td bgcolor="#D9D9D9"><b>GestorBaseDatos</b></td></tr><hr/>
+    <tr><td align="left">- ruta_bd: str<br align="left"/>- conexion: Connection<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ conectar(): Connection<br align="left"/>+ crear_tablas(): None<br align="left"/>+ ejecutar(sql, parametros): int<br align="left"/>+ consultar(sql, parametros): list<br align="left"/>+ transaccion(): Cursor<br align="left"/>+ cerrar(): None<br align="left"/></td></tr></table>>];
+
+  { rank=same; ServicioAutenticacion; GestorDestinos; GestorPaquetes; GestorReservas; }
+  { rank=same; Usuario; Destino; PaqueteTuristico; Reserva; }
+  { rank=same; Administrador; Cliente; Validador; GestorBaseDatos; }
+
+  // Presentación -> servicios (asociación navegable)
+  SistemaAgencia -> ServicioAutenticacion [arrowhead=vee];
+  SistemaAgencia -> GestorDestinos [arrowhead=vee];
+  SistemaAgencia -> GestorPaquetes [arrowhead=vee];
+  SistemaAgencia -> GestorReservas [arrowhead=vee];
+
+  // Herencia
+  Administrador -> Usuario [arrowhead=empty, arrowsize=1.3];
+  Cliente -> Usuario [arrowhead=empty, arrowsize=1.3];
+
+  // Dependencias de los gestores hacia el modelo
+  ServicioAutenticacion -> Usuario [style=dashed, arrowhead=vee, xlabel="«crea»"];
+  GestorDestinos -> Destino [style=dashed, arrowhead=vee];
+  GestorPaquetes -> PaqueteTuristico [style=dashed, arrowhead=vee];
+  GestorReservas -> Reserva [style=dashed, arrowhead=vee];
+  GestorReservas -> GestorPaquetes [arrowhead=vee, xlabel="usa"];
+
+  // Relaciones del dominio
+  PaqueteTuristico -> Destino [dir=both, arrowtail=odiamond, arrowhead=none, taillabel="0..*", headlabel="1..*", xlabel="incluye"];
+  Reserva -> PaqueteTuristico [arrowhead=vee, taillabel="0..*", headlabel="1", xlabel="corresponde a"];
+  Cliente -> Reserva [arrowhead=none, taillabel="1", headlabel="0..*", xlabel="realiza"];
+
+  // Uso de datos y validación
+  ServicioAutenticacion -> GestorBaseDatos [arrowhead=vee];
+  GestorDestinos -> GestorBaseDatos [arrowhead=vee];
+  GestorPaquetes -> GestorBaseDatos [arrowhead=vee];
+  GestorReservas -> GestorBaseDatos [arrowhead=vee];
+  ServicioAutenticacion -> Validador [style=dashed, arrowhead=vee];
+  Destino -> Validador [style=dashed, arrowhead=vee];
+  PaqueteTuristico -> Validador [style=dashed, arrowhead=vee];
+}
