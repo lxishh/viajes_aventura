@@ -7,7 +7,8 @@ Sistema por consola en Python 3.10+ con POO, persistencia en SQLite y autenticac
 ```bash
 pip install -r requirements.txt
 python inicializar.py      # crea la BD, la cuenta de administrador y (opcional) datos de demostración
-python main.py             # inicia el sistema
+python main.py             # inicia el sistema (consola)
+python app_grafica.py      # inicia el sistema con interfaz gráfica (Tkinter)
 python -m unittest pruebas -v   # 16 pruebas funcionales y de seguridad
 ```
 
@@ -25,7 +26,9 @@ python -m unittest pruebas -v   # 16 pruebas funcionales y de seguridad
 | `viajes_aventura/gestor_paquetes.py` | Servicio | GestorPaquetes | RF-05 a RF-09 |
 | `viajes_aventura/gestor_reservas.py` | Servicio | GestorReservas | RF-13 a RF-16 |
 | `viajes_aventura/base_datos.py` | Datos | GestorBaseDatos | RNF-04, RNF-05 |
-| `viajes_aventura/sistema.py` | Presentación | SistemaAgencia | RF-12, RNF-06, RNF-07, RNF-08 |
+| `viajes_aventura/sistema.py` | Presentación | SistemaAgencia (consola) | RF-12, RNF-06, RNF-07, RNF-08 |
+| `viajes_aventura/interfaz.py` | Presentación | AplicacionGrafica (Tkinter), reutiliza los mismos gestores | Todos los RF |
+| `app_grafica.py` | Entrada | Lanza la interfaz gráfica | – |
 | `inicializar.py` | Utilidad | – | SUP-02 |
 | `pruebas.py` | Pruebas | – | PB-16 |
 
