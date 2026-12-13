@@ -99,4 +99,33 @@ digraph Clases {
   ServicioAutenticacion -> Validador [style=dashed, arrowhead=vee];
   Destino -> Validador [style=dashed, arrowhead=vee];
   PaqueteTuristico -> Validador [style=dashed, arrowhead=vee];
+
+  AplicacionGrafica [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#E7FAF4">
+    <tr><td bgcolor="#B9EEDF"><i>«Tkinter»</i><br/><b>AplicacionGrafica</b></td></tr><hr/>
+    <tr><td align="left">- usuario: Usuario<br align="left"/>- vista: Frame<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ iniciar_sesion(usuario): None<br align="left"/>+ cerrar_sesion(): None<br align="left"/>+ salir(): None<br align="left"/></td></tr></table>>];
+
+  VistaAcceso [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#E7FAF4">
+    <tr><td bgcolor="#B9EEDF"><b>VistaAcceso</b></td></tr><hr/>
+    <tr><td align="left">- _ingresar(): None<br align="left"/>- _registrar(): None<br align="left"/></td></tr></table>>];
+
+  VistaPrincipal [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#E7FAF4">
+    <tr><td bgcolor="#B9EEDF"><b>VistaPrincipal</b></td></tr><hr/>
+    <tr><td align="left">- pestanas: list[str]<br align="left"/></td></tr><hr/>
+    <tr><td align="left">+ mostrar(indice): None<br align="left"/>+ aviso(tipo, titulo, texto): None<br align="left"/>+ ejecutar(accion, mensaje_ok): object<br align="left"/></td></tr></table>>];
+
+  Pestana [label=<<table border="1" cellborder="0" cellspacing="0" cellpadding="3" bgcolor="#E7FAF4">
+    <tr><td bgcolor="#B9EEDF"><i>«abstract»</i><br/><b><i>Pestana</i></b></td></tr><hr/>
+    <tr><td align="left">+ <i>construir(): None</i><br align="left"/></td></tr><hr/>
+    <tr><td align="left">PestanaInicio · PestanaDestinos<br align="left"/>PestanaPaquetes · PestanaReservas<br align="left"/>PestanaMisReservas<br align="left"/></td></tr></table>>];
+
+  { rank=same; SistemaAgencia; AplicacionGrafica; }
+  AplicacionGrafica -> ServicioAutenticacion [arrowhead=vee];
+  AplicacionGrafica -> GestorDestinos [arrowhead=vee];
+  AplicacionGrafica -> GestorPaquetes [arrowhead=vee];
+  AplicacionGrafica -> GestorReservas [arrowhead=vee];
+  AplicacionGrafica -> VistaAcceso [dir=both, arrowtail=diamond, arrowhead=none];
+  AplicacionGrafica -> VistaPrincipal [dir=both, arrowtail=diamond, arrowhead=none];
+  VistaPrincipal -> Pestana [dir=both, arrowtail=diamond, arrowhead=none, headlabel="1..*"];
+  VistaPrincipal -> Usuario [style=dashed, arrowhead=vee, xlabel="obtener_menu()"];
 }

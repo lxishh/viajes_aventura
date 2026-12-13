@@ -199,6 +199,9 @@ class CampoIcono(tk.Frame):
         color = INDIGO if estilo == "indigo" else TEAL
         super().__init__(padre, bg=suave, highlightthickness=1, highlightbackground=borde, highlightcolor=color)
         self._oculto, self._marcador, self._mostrando_marcador = oculto, marcador, False
+        self._visible = False
+        if oculto and al_click_icono is None:
+            al_click_icono = self._alternar_visibilidad
         self.entry = tk.Entry(self, bd=0, bg=suave, fg=TEXTO, insertbackground=color, font=fuente(14), width=10,
                               relief="flat", disabledbackground=suave, highlightthickness=0)
         self.entry.pack(side="left", fill="both", expand=True, padx=(12, 6), pady=9)
@@ -226,7 +229,14 @@ class CampoIcono(tk.Frame):
         if self._mostrando_marcador:
             self._mostrando_marcador = False
             self.entry.delete(0, "end")
-            self.entry.configure(fg=TEXTO, show="•" if self._oculto else "")
+            self.entry.configure(fg=TEXTO, show="•" if self._oculto and not self._visible else "")
+
+    def _alternar_visibilidad(self):
+        """Clic en el candado: muestra u oculta la contraseña escrita."""
+        if self._mostrando_marcador:
+            return
+        self._visible = not self._visible
+        self.entry.configure(show="" if self._visible else "•")
 
     def get(self) -> str:
         return "" if self._mostrando_marcador else self.entry.get()
@@ -344,6 +354,7 @@ class CalendarioPopup(tk.Toplevel):
                             highlightbackground=INDIGO_BORDE)
         self.cv.pack(padx=10, pady=10)
         self.cv.bind("<Button-1>", self._click)
+        self.bind("<Escape>", lambda e: (self.grab_release(), self.destroy()))
         self._dibujar()
         self.update_idletasks()
         x = padre.winfo_rootx()
@@ -432,6 +443,19 @@ def crear_tabla(padre, columnas, alto=12):
     return marco, tabla
 
 
+def mostrar_vacio(tabla, texto: str) -> None:
+    """Muestra un mensaje centrado cuando la tabla no tiene filas."""
+    marco = tabla.master
+    anterior = getattr(marco, "_aviso_vacio", None)
+    if anterior is not None:
+        anterior.destroy()
+        marco._aviso_vacio = None
+    if not tabla.get_children():
+        etiqueta_vacia = tk.Label(marco, text=texto, bg=BLANCO, fg=GRIS_TEXTO, font=fuente(14))
+        etiqueta_vacia.place(relx=0.5, rely=0.45, anchor="center")
+        marco._aviso_vacio = etiqueta_vacia
+
+
 def configurar_estilos(raiz: tk.Tk) -> None:
     global _FAMILIA
     familias = set(tkfont.families(raiz))
@@ -510,6 +534,7 @@ class VistaAcceso(tk.Frame):
                                            "candado", oculto=True)
             self.r_pass2 = campo_con_titulo(self.formulario, "Repetir contraseña", "candado", oculto=True)
             Boton(self.formulario, "Crear cuenta", self._registrar, "indigo", ancho=376, alto=44).pack(pady=(20, 0))
+            self.r_pass2.entry.bind("<Return>", lambda e: self._registrar())
             self.r_nombre.entry.focus_set()
 
     def _aviso(self, tipo, titulo, texto):
@@ -712,6 +737,18 @@ class PestanaInicio(Pestana):
                  if self.app.usuario.es_admin() else
                  "Elige un paquete en 'Paquetes' y reserva; verás el total antes de confirmar.")
         Aviso(notas, "info", "Siguiente paso", texto, ancho=470).pack(anchor="w")
+        etiqueta(notas, "Últimas reservas", 15, TEXTO, True).pack(anchor="w", pady=(16, 6))
+        marco, tabla = crear_tabla(notas, [("paquete", "Paquete", 170, "w"), ("personas", "Pers.", 60, "center"),
+                                           ("monto", "Monto", 110, "e"), ("estado", "Estado", 110, "center")], alto=4)
+        marco.pack(anchor="w", fill="x")
+        if self.app.usuario.es_admin():
+            ultimas = self.app.reservas.listar_todas()[:4]
+        else:
+            ultimas = self.app.reservas.historial_cliente(self.app.usuario.id_usuario)[:4]
+        for r in ultimas:
+            tabla.insert("", "end", tags=(r["estado"].lower(),), values=(
+                r["paquete"], r["cantidad_personas"], formatear_monto(r["monto_total"]), r["estado"]))
+        mostrar_vacio(tabla, "Todavía no hay reservas.")
 
 
 class PestanaDestinos(Pestana):
@@ -754,6 +791,7 @@ class PestanaDestinos(Pestana):
                 continue
             self.tabla.insert("", "end", values=(d.id_destino, d.nombre, d.pais, formatear_monto(d.costo_base)),
                               tags=("par",) if i % 2 else ())
+        mostrar_vacio(self.tabla, "No hay destinos que coincidan." if filtro else "Aún no hay destinos registrados.")
 
     def seleccionar(self, _=None):
         id_destino = self.id_seleccionado(self.tabla)
@@ -839,6 +877,8 @@ class PestanaPaquetes(Pestana):
             self.tabla.insert("", "end", tags=("par",) if i % 2 else (), values=(
                 p.id_paquete, p.nombre, f"{p.fecha_inicio:%d-%m-%Y}", f"{p.fecha_fin:%d-%m-%Y}",
                 f"{p.cupos_disponibles}/{p.cupos_totales}", formatear_monto(p.calcular_costo())))
+        mostrar_vacio(self.tabla, "Aún no hay paquetes creados." if self.es_admin
+                      else "No hay paquetes disponibles por ahora.")
 
     def seleccionar(self, _=None):
         id_paquete = self.id_seleccionado(self.tabla)
@@ -864,9 +904,9 @@ class PestanaPaquetes(Pestana):
         col1, col2 = tk.Frame(fechas, bg=BLANCO), tk.Frame(fechas, bg=BLANCO)
         col1.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         col2.grid(row=0, column=1, sticky="ew", padx=(6, 0))
-        self.f_inicio = campo_con_titulo(col1, "Fecha de salida", "calendario",
+        self.f_inicio = campo_con_titulo(col1, "Fecha de salida", "calendario", marcador="AAAA-MM-DD",
                                          al_click_icono=lambda: self._elegir_fecha(self.f_inicio))
-        self.f_fin = campo_con_titulo(col2, "Fecha de regreso", "calendario",
+        self.f_fin = campo_con_titulo(col2, "Fecha de regreso", "calendario", marcador="AAAA-MM-DD",
                                       al_click_icono=lambda: self._elegir_fecha(self.f_fin))
         self.f_cupos = campo_con_titulo(self.form, "Cupos totales", "usuario")
 
@@ -1063,19 +1103,45 @@ class PestanaPaquetes(Pestana):
 
 
 class PestanaReservas(Pestana):
+    FILTROS = ["Todas", "Confirmadas", "Canceladas"]
+
     def construir(self):
         cuerpo = tk.Frame(self, bg=FONDO)
         cuerpo.pack(fill="both", expand=True, padx=24, pady=16)
-        self.encabezado(cuerpo, "Todas las reservas", "Vista del administrador, de la más reciente a la más antigua.")
-        marco, tabla = crear_tabla(cuerpo, [
+        fila = tk.Frame(cuerpo, bg=FONDO)
+        fila.pack(fill="x")
+        textos = tk.Frame(fila, bg=FONDO)
+        textos.pack(side="left")
+        self.encabezado(textos, "Todas las reservas", "Vista del administrador, de la más reciente a la más antigua.")
+        Segmentado(fila, self.FILTROS, lambda i: self.cargar(), "teal", ancho_seg=118, bg=FONDO).pack(
+            side="right", anchor="n", pady=(6, 0))
+        self.filtro = fila.winfo_children()[-1]
+        marco, self.tabla = crear_tabla(cuerpo, [
             ("id", "N°", 50, "center"), ("fecha", "Fecha", 150, "center"), ("cliente", "Cliente", 170, "w"),
             ("email", "Correo", 200, "w"), ("paquete", "Paquete", 170, "w"), ("personas", "Personas", 80, "center"),
-            ("monto", "Monto", 110, "e"), ("estado", "Estado", 110, "center")], alto=15)
+            ("monto", "Monto", 110, "e"), ("estado", "Estado", 110, "center")], alto=14)
         marco.pack(fill="both", expand=True)
+        self.resumen = etiqueta(cuerpo, "", 13, TEXTO)
+        self.resumen.pack(anchor="e", pady=(12, 0))
+        self.cargar()
+
+    def cargar(self):
+        estado = {1: "CONFIRMADA", 2: "CANCELADA"}.get(self.filtro.activo)
+        self.tabla.delete(*self.tabla.get_children())
+        total, personas, filas = 0, 0, 0
         for r in self.app.reservas.listar_todas():
-            tabla.insert("", "end", tags=(r["estado"].lower(),), values=(
+            if estado and r["estado"] != estado:
+                continue
+            filas += 1
+            if r["estado"] == "CONFIRMADA":
+                total += r["monto_total"]
+                personas += r["cantidad_personas"]
+            self.tabla.insert("", "end", tags=(r["estado"].lower(),), values=(
                 r["id_reserva"], r["fecha_reserva"], r["cliente"], r["email"], r["paquete"],
                 r["cantidad_personas"], formatear_monto(r["monto_total"]), r["estado"]))
+        mostrar_vacio(self.tabla, "No hay reservas en esta vista.")
+        self.resumen.configure(text=f"{filas} reserva(s) · {personas} pasajero(s) confirmados · "
+                                    f"ventas confirmadas: {formatear_monto(total)}")
 
 
 class PestanaMisReservas(Pestana):
@@ -1098,6 +1164,7 @@ class PestanaMisReservas(Pestana):
             self.tabla.insert("", "end", tags=(r["estado"].lower(),), values=(
                 r["id_reserva"], r["fecha_reserva"], r["paquete"], r["fecha_inicio"], r["cantidad_personas"],
                 formatear_monto(r["monto_total"]), r["estado"]))
+        mostrar_vacio(self.tabla, "Aún no tienes reservas. Reserva desde la pestaña Paquetes.")
 
     def cancelar(self):
         id_reserva = self.id_seleccionado(self.tabla)
@@ -1114,11 +1181,33 @@ class PestanaMisReservas(Pestana):
 # --------------------------------------------------------------------------- #
 # Aplicación
 # --------------------------------------------------------------------------- #
+def crear_icono() -> tk.PhotoImage:
+    """Ícono de 32x32: cuadrado índigo con un avión de papel blanco."""
+    img = tk.PhotoImage(width=32, height=32)
+    img.put(INDIGO, to=(0, 0, 32, 32))
+    def dentro(px, py, a, b, c):
+        d1 = (px - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (py - b[1])
+        d2 = (px - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (py - c[1])
+        d3 = (px - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (py - a[1])
+        return not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0))
+    t1, t2 = ((6, 17), (26, 7), (14, 19)), ((14, 19), (26, 7), (18, 26))
+    for py in range(32):
+        for px in range(32):
+            if dentro(px + 0.5, py + 0.5, *t1) or dentro(px + 0.5, py + 0.5, *t2):
+                img.put(BLANCO, (px, py))
+    return img
+
+
 class AplicacionGrafica(tk.Tk):
     def __init__(self, ruta_bd: str = "viajes_aventura.db"):
         super().__init__()
         self.title("Viajes Aventura")
-        self.geometry("1240x780")
+        ancho, alto = 1240, 780
+        x = max(0, (self.winfo_screenwidth() - ancho) // 2)
+        y = max(0, (self.winfo_screenheight() - alto) // 2 - 20)
+        self.geometry(f"{ancho}x{alto}+{x}+{y}")
+        self._icono = crear_icono()
+        self.iconphoto(True, self._icono)
         self.minsize(1180, 740)
         self.configure(bg=FONDO)
         configurar_estilos(self)
