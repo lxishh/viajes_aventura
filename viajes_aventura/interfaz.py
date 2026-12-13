@@ -14,7 +14,9 @@ import sqlite3
 import tkinter as tk
 import tkinter.font as tkfont
 from datetime import date
-from tkinter import messagebox, ttk
+from tkinter import ttk
+
+from PIL import Image, ImageDraw, ImageTk
 
 from .autenticacion import AccesoBloqueadoError, ServicioAutenticacion
 from .base_datos import GestorBaseDatos
@@ -53,7 +55,107 @@ def fuente(tamano: int, negrita: bool = False):
     return (_FAMILIA, -tamano, "bold") if negrita else (_FAMILIA, -tamano)
 
 
-def rect_redondeado(cv: tk.Canvas, x1, y1, x2, y2, r, **kw):
+class Lienzo(tk.Canvas):
+    """Canvas con bordes suavizados.
+
+    El Canvas de Tk en Windows dibuja sin antialiasing (círculos y esquinas dentados).
+    Esta clase registra las figuras, las dibuja con Pillow a 4x y las reduce con
+    filtro LANCZOS: el resultado se muestra como una imagen de fondo nítida.
+    El texto sigue siendo texto de Tk (ya suavizado por Windows) y queda encima.
+    """
+
+    SS = 4  # factor de sobremuestreo
+
+    def __init__(self, padre, **kw):
+        super().__init__(padre, **kw)
+        self._ops, self._img, self._pendiente = [], None, False
+        self.bind("<Configure>", lambda e: self._programar(), add="+")
+
+    # --- registro de figuras (misma firma que tk.Canvas) ---------------------
+    def _registrar(self, op):
+        self._ops.append(op)
+        self._programar()
+
+    def _programar(self):
+        if not self._pendiente:
+            self._pendiente = True
+            self.after_idle(self.pintar)
+
+    def create_oval(self, x1, y1, x2, y2, **kw):
+        self._registrar(("oval", (x1, y1, x2, y2), kw))
+
+    def create_rectangle(self, x1, y1, x2, y2, **kw):
+        self._registrar(("rect", (x1, y1, x2, y2), kw))
+
+    def create_rrect(self, x1, y1, x2, y2, r, **kw):
+        self._registrar(("rrect", (x1, y1, x2, y2, r), kw))
+
+    def create_line(self, *pts, **kw):
+        self._registrar(("line", pts, kw))
+
+    def create_polygon(self, *pts, **kw):
+        if len(pts) == 1:
+            pts = tuple(pts[0])
+        self._registrar(("poly", pts, kw))
+
+    def create_arc(self, x1, y1, x2, y2, **kw):
+        self._registrar(("arc", (x1, y1, x2, y2), kw))
+
+    def delete(self, *args):
+        if "all" in args:
+            self._ops = []
+        return super().delete(*args)
+
+    # --- dibujo con Pillow ----------------------------------------------------
+    def pintar(self):
+        self._pendiente = False
+        ancho, alto = self.winfo_width(), self.winfo_height()
+        if ancho <= 1:
+            ancho, alto = int(self.cget("width")), int(self.cget("height"))
+        k = self.SS
+        img = Image.new("RGB", (ancho * k, alto * k), self.winfo_rgb_hex())
+        d = ImageDraw.Draw(img)
+        for tipo, c, kw in self._ops:
+            relleno = kw.get("fill") or None
+            borde = kw.get("outline") or None
+            grosor = max(1, round(float(kw.get("width", 1)) * k))
+            if tipo == "rrect":
+                x1, y1, x2, y2, r = c
+                d.rounded_rectangle([x1 * k, y1 * k, x2 * k - 1, y2 * k - 1], radius=r * k, fill=relleno,
+                                    outline=borde, width=grosor if borde else 0)
+            elif tipo == "rect":
+                d.rectangle([c[0] * k, c[1] * k, c[2] * k - 1, c[3] * k - 1], fill=relleno,
+                            outline=borde, width=grosor if borde else 0)
+            elif tipo == "oval":
+                d.ellipse([c[0] * k, c[1] * k, c[2] * k, c[3] * k], fill=relleno,
+                          outline=borde, width=grosor if borde else 0)
+            elif tipo == "line":
+                pts = [v * k for v in c]
+                d.line(pts, fill=relleno or "#000000", width=grosor, joint="curve")
+                for i in range(0, len(pts), 2):  # extremos redondeados
+                    x, y, r = pts[i], pts[i + 1], grosor / 2
+                    d.ellipse([x - r, y - r, x + r, y + r], fill=relleno or "#000000")
+            elif tipo == "poly":
+                pts = [v * k for v in c]
+                d.polygon(pts, fill=relleno, outline=borde, width=grosor if borde else 1)
+            elif tipo == "arc":
+                inicio, extension = float(kw.get("start", 0)), float(kw.get("extent", 90))
+                d.arc([c[0] * k, c[1] * k, c[2] * k, c[3] * k], start=-(inicio + extension), end=-inicio,
+                      fill=borde or relleno, width=grosor)
+        img = img.resize((ancho, alto), Image.LANCZOS)
+        self._img = ImageTk.PhotoImage(img)
+        super().delete("fondo")
+        self.create_image(0, 0, image=self._img, anchor="nw", tags=("fondo",))
+        self.tag_lower("fondo")
+
+    def winfo_rgb_hex(self):
+        r, g, b = self.winfo_rgb(self.cget("bg"))
+        return f"#{r // 256:02x}{g // 256:02x}{b // 256:02x}"
+
+
+def rect_redondeado(cv, x1, y1, x2, y2, r, **kw):
+    if isinstance(cv, Lienzo):
+        return cv.create_rrect(x1, y1, x2, y2, r, **kw)
     pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
            x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
     return cv.create_polygon(pts, smooth=True, **kw)
@@ -63,7 +165,7 @@ def rect_redondeado(cv: tk.Canvas, x1, y1, x2, y2, r, **kw):
 # Íconos dibujados (sin imágenes externas)
 # --------------------------------------------------------------------------- #
 def dibujar_icono(cv: tk.Canvas, nombre: str, cx: float, cy: float, color: str, k: float = 1.0):
-    a = 2 * k
+    a = 1.7 * k
     if nombre == "buscar":
         cv.create_oval(cx - 6 * k, cy - 6 * k, cx + 3 * k, cy + 3 * k, outline=color, width=a)
         cv.create_line(cx + 2 * k, cy + 2 * k, cx + 7 * k, cy + 7 * k, fill=color, width=a)
@@ -130,7 +232,7 @@ ESTILOS_BOTON = {
 }
 
 
-class Boton(tk.Canvas):
+class Boton(Lienzo):
     def __init__(self, padre, texto, comando, estilo="indigo", ancho=140, alto=38, bg=BLANCO):
         super().__init__(padre, width=ancho, height=alto, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self._texto, self._comando, self._estilo = texto, comando, estilo
@@ -152,7 +254,7 @@ class Boton(tk.Canvas):
         self.create_text(self._ancho / 2, self._alto / 2, text=self._texto, fill=color, font=fuente(13))
 
 
-class Segmentado(tk.Canvas):
+class Segmentado(Lienzo):
     """Control segmentado tipo 'Day | Week | Month | Year'."""
 
     def __init__(self, padre, opciones, comando, estilo="indigo", ancho_seg=120, alto=40, bg=BLANCO, activo=0):
@@ -205,7 +307,7 @@ class CampoIcono(tk.Frame):
         self.entry = tk.Entry(self, bd=0, bg=suave, fg=TEXTO, insertbackground=color, font=fuente(14), width=10,
                               relief="flat", disabledbackground=suave, highlightthickness=0)
         self.entry.pack(side="left", fill="both", expand=True, padx=(12, 6), pady=9)
-        cv = tk.Canvas(self, width=30, height=30, bg=suave, highlightthickness=0)
+        cv = Lienzo(self, width=30, height=30, bg=suave, highlightthickness=0)
         cv.pack(side="right", padx=6)
         rect_redondeado(cv, 1, 1, 29, 29, 6, fill=color, outline=color)
         dibujar_icono(cv, icono, 15, 15, BLANCO, 0.9)
@@ -264,7 +366,7 @@ class Chip(tk.Frame):
         tk.Label(self, text=f"#{texto}", bg=suave, fg=color, font=fuente(12)).pack(side="left", padx=(4, 8), pady=3)
 
 
-class TarjetaDato(tk.Canvas):
+class TarjetaDato(Lienzo):
     """Tarjeta con círculo, ícono, número y leyenda (como las de candado)."""
 
     def __init__(self, padre, icono, numero, leyenda, estilo="teal_suave", bg=FONDO):
@@ -282,7 +384,35 @@ class TarjetaDato(tk.Canvas):
         self.create_text(88, 146, text=leyenda, fill=texto, font=fuente(12), width=160, justify="center")
 
 
-class Aviso(tk.Canvas):
+class TarjetaResumen(Lienzo):
+    """Tarjeta horizontal: círculo con ícono a la izquierda, número y leyenda a la derecha.
+    Se redibuja al cambiar de tamaño para ocupar todo el ancho de su columna."""
+
+    ESTILOS = {
+        "teal_suave": (TEAL_SUAVE, TEAL_BORDE, TEAL, BLANCO, TEAL_OSC, TEAL_OSC),
+        "indigo_suave": (INDIGO_SUAVE, INDIGO_BORDE, INDIGO, BLANCO, INDIGO, INDIGO),
+        "teal_solido": (TEAL, TEAL, BLANCO, TEAL, BLANCO, BLANCO),
+        "indigo_solido": (INDIGO, INDIGO, BLANCO, INDIGO, BLANCO, BLANCO),
+    }
+
+    def __init__(self, padre, icono, valor, leyenda, estilo="teal_suave", bg=FONDO):
+        super().__init__(padre, height=104, bg=bg, highlightthickness=0)
+        self._datos = (icono, str(valor), leyenda, estilo)
+        self.bind("<Configure>", lambda e: self._dibujar(e.width))
+
+    def _dibujar(self, ancho):
+        icono, valor, leyenda, estilo = self._datos
+        fondo, borde, circulo, icono_c, numero_c, texto_c = self.ESTILOS[estilo]
+        self.delete("all")
+        rect_redondeado(self, 1, 1, ancho - 1, 103, 10, fill=fondo, outline=borde)
+        self.create_oval(22, 24, 78, 80, fill=circulo, outline=circulo)
+        dibujar_icono(self, icono, 50, 52, icono_c, 1.45)
+        tam = 24 if len(valor) <= 8 else 19
+        self.create_text(96, 44, text=valor, anchor="w", fill=numero_c, font=fuente(tam, True))
+        self.create_text(96, 74, text=leyenda, anchor="w", fill=texto_c, font=fuente(13))
+
+
+class Aviso(Lienzo):
     """Tarjeta de notificación (bloque de color + título + texto + indicador)."""
 
     def __init__(self, padre, tipo, titulo, texto, ancho=560, bg=FONDO):
@@ -308,7 +438,7 @@ class Aviso(tk.Canvas):
             self.create_oval(ancho - 48, 22, ancho - 18, 52, fill="#C4C5D3", outline="#C4C5D3")
 
 
-class BarraOcupacion(tk.Canvas):
+class BarraOcupacion(Lienzo):
     """Barra vertical con perilla y porcentaje (como los sliders de la imagen)."""
 
     def __init__(self, padre, porcentaje, nombre, estilo="indigo", bg=BLANCO):
@@ -350,7 +480,7 @@ class CalendarioPopup(tk.Toplevel):
         self._sel = inicial
         self._mes = (inicial or hoy).month
         self._anio = (inicial or hoy).year
-        self.cv = tk.Canvas(self, width=self.ANCHO, height=300, bg=INDIGO_SUAVE, highlightthickness=1,
+        self.cv = Lienzo(self, width=self.ANCHO, height=300, bg=INDIGO_SUAVE, highlightthickness=1,
                             highlightbackground=INDIGO_BORDE)
         self.cv.pack(padx=10, pady=10)
         self.cv.bind("<Button-1>", self._click)
@@ -443,6 +573,55 @@ def crear_tabla(padre, columnas, alto=12):
     return marco, tabla
 
 
+def confirmar(padre, titulo: str, mensaje: str, texto_ok: str = "Confirmar", peligro: bool = False) -> bool:
+    """Diálogo modal con el estilo de la app (reemplaza al cuadro nativo de Windows)."""
+    raiz = padre.winfo_toplevel()
+    dialogo = tk.Toplevel(raiz)
+    dialogo.withdraw()
+    dialogo.title(titulo)
+    dialogo.configure(bg=BLANCO)
+    dialogo.resizable(False, False)
+    dialogo.transient(raiz)
+    resultado = {"ok": False}
+
+    cuerpo = tk.Frame(dialogo, bg=BLANCO)
+    cuerpo.pack(padx=28, pady=(24, 20))
+    fila = tk.Frame(cuerpo, bg=BLANCO)
+    fila.pack(fill="x")
+    icono = Lienzo(fila, width=52, height=52, bg=BLANCO, highlightthickness=0)
+    icono.pack(side="left", anchor="n")
+    color = INDIGO if peligro else TEAL
+    icono.create_oval(2, 2, 50, 50, fill=INDIGO_SUAVE if peligro else TEAL_SUAVE, outline="")
+    dibujar_icono(icono, "alerta" if peligro else "check", 26, 26, color, 1.3)
+    textos = tk.Frame(fila, bg=BLANCO)
+    textos.pack(side="left", padx=(16, 0))
+    etiqueta(textos, titulo, 17, TEXTO, True).pack(anchor="w")
+    etiqueta(textos, mensaje, 13, GRIS_TEXTO, justify="left", wraplength=340).pack(anchor="w", pady=(4, 0))
+
+    def cerrar(valor):
+        resultado["ok"] = valor
+        dialogo.grab_release()
+        dialogo.destroy()
+
+    botones = tk.Frame(cuerpo, bg=BLANCO)
+    botones.pack(fill="x", pady=(22, 0))
+    Boton(botones, texto_ok, lambda: cerrar(True), "indigo" if peligro else "teal", ancho=140).pack(side="right")
+    Boton(botones, "Volver", lambda: cerrar(False), "suave_gris", ancho=110).pack(side="right", padx=10)
+    dialogo.bind("<Escape>", lambda e: cerrar(False))
+    dialogo.bind("<Return>", lambda e: cerrar(True))
+    dialogo.protocol("WM_DELETE_WINDOW", lambda: cerrar(False))
+
+    dialogo.update_idletasks()
+    x = raiz.winfo_rootx() + (raiz.winfo_width() - dialogo.winfo_reqwidth()) // 2
+    y = raiz.winfo_rooty() + (raiz.winfo_height() - dialogo.winfo_reqheight()) // 3
+    dialogo.geometry(f"+{x}+{y}")
+    dialogo.deiconify()
+    dialogo.grab_set()
+    dialogo.focus_set()
+    raiz.wait_window(dialogo)
+    return resultado["ok"]
+
+
 def mostrar_vacio(tabla, texto: str) -> None:
     """Muestra un mensaje centrado cuando la tabla no tiene filas."""
     marco = tabla.master
@@ -469,8 +648,11 @@ def configurar_estilos(raiz: tk.Tk) -> None:
     estilo.map("VA.Treeview.Heading", background=[("active", "#E0E0FC")])
     estilo.map("VA.Treeview", background=[("selected", INDIGO)], foreground=[("selected", BLANCO)])
     estilo.layout("VA.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-    estilo.configure("VA.Vertical.TScrollbar", troughcolor=INDIGO_SUAVE, background=INDIGO_BORDE,
-                     bordercolor=INDIGO_SUAVE, arrowcolor=INDIGO, lightcolor=INDIGO_BORDE, darkcolor=INDIGO_BORDE)
+    estilo.layout("VA.Vertical.TScrollbar", [("Vertical.Scrollbar.trough", {"sticky": "ns", "children": [
+        ("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+    estilo.configure("VA.Vertical.TScrollbar", troughcolor=BLANCO, background=INDIGO_BORDE, bordercolor=BLANCO,
+                     lightcolor=INDIGO_BORDE, darkcolor=INDIGO_BORDE, gripcount=0, width=8, arrowsize=8)
+    estilo.map("VA.Vertical.TScrollbar", background=[("active", INDIGO)])
     estilo.configure("VA.TCombobox", fieldbackground=TEAL_SUAVE, background=TEAL_SUAVE, foreground=TEXTO,
                      bordercolor=TEAL_BORDE, arrowcolor=TEAL_OSC, padding=6)
     estilo.map("VA.TCombobox", fieldbackground=[("readonly", TEAL_SUAVE)],
@@ -495,7 +677,7 @@ class VistaAcceso(tk.Frame):
 
         marca = tk.Frame(interior, bg=BLANCO)
         marca.pack(anchor="w")
-        logo = tk.Canvas(marca, width=48, height=48, bg=BLANCO, highlightthickness=0)
+        logo = Lienzo(marca, width=48, height=48, bg=BLANCO, highlightthickness=0)
         rect_redondeado(logo, 1, 1, 47, 47, 10, fill=INDIGO, outline=INDIGO)
         dibujar_icono(logo, "avion", 24, 24, BLANCO, 1.4)
         logo.pack(side="left", padx=(0, 12))
@@ -605,7 +787,7 @@ class VistaPrincipal(tk.Frame):
         tk.Frame(self, bg=GRIS_BORDE, height=1).pack(fill="x")
         marca = tk.Frame(cabecera, bg=BLANCO)
         marca.pack(side="left", padx=24)
-        logo = tk.Canvas(marca, width=40, height=40, bg=BLANCO, highlightthickness=0)
+        logo = Lienzo(marca, width=40, height=40, bg=BLANCO, highlightthickness=0)
         rect_redondeado(logo, 1, 1, 39, 39, 9, fill=INDIGO, outline=INDIGO)
         dibujar_icono(logo, "avion", 20, 20, BLANCO, 1.15)
         logo.pack(side="left", padx=(0, 10), pady=17)
@@ -637,6 +819,14 @@ class VistaPrincipal(tk.Frame):
         clase = {"Inicio": PestanaInicio, "Destinos": PestanaDestinos, "Paquetes": PestanaPaquetes,
                  "Reservas": PestanaReservas, "Mis reservas": PestanaMisReservas}[nombre]
         clase(self.contenido, self).pack(fill="both", expand=True)
+
+    def ir_a(self, nombre):
+        """Cambia de pestaña desde un botón o enlace interno."""
+        if nombre in self.pestanas:
+            indice = self.pestanas.index(nombre)
+            self.navegacion.activo = indice
+            self.navegacion._dibujar()
+            self.mostrar(indice)
 
     def aviso(self, tipo, titulo, texto):
         for hijo in self.zona_aviso.winfo_children():
@@ -688,67 +878,118 @@ class Pestana(tk.Frame):
 class PestanaInicio(Pestana):
     def construir(self):
         cuerpo = tk.Frame(self, bg=FONDO)
-        cuerpo.pack(fill="both", expand=True, padx=24, pady=16)
-        primer_nombre = self.app.usuario.nombre.split()[0]
-        self.encabezado(cuerpo, f"Hola, {primer_nombre}", f"Resumen al {date.today():%d-%m-%Y}")
+        cuerpo.pack(fill="both", expand=True, padx=28, pady=18)
+        es_admin = self.app.usuario.es_admin()
 
-        fila = tk.Frame(cuerpo, bg=FONDO)
-        fila.pack(anchor="w")
-        if self.app.usuario.es_admin():
-            reservas = [r for r in self.app.reservas.listar_todas() if r["estado"] == "CONFIRMADA"]
+        cabecera = tk.Frame(cuerpo, bg=FONDO)
+        cabecera.pack(fill="x")
+        textos = tk.Frame(cabecera, bg=FONDO)
+        textos.pack(side="left")
+        primer_nombre = self.app.usuario.nombre.split()[0]
+        etiqueta(textos, f"Hola, {primer_nombre}", 24, TEXTO, True).pack(anchor="w")
+        etiqueta(textos, "Panel de administración" if es_admin else "Tu resumen de viajes", 13,
+                 GRIS_TEXTO).pack(anchor="w")
+        fecha = tk.Frame(cabecera, bg=INDIGO_SUAVE, highlightthickness=1, highlightbackground=INDIGO_BORDE)
+        fecha.pack(side="right", anchor="n", pady=4)
+        cv = Lienzo(fecha, width=30, height=30, bg=INDIGO_SUAVE, highlightthickness=0)
+        cv.pack(side="left", padx=(8, 0), pady=6)
+        rect_redondeado(cv, 1, 1, 29, 29, 6, fill=INDIGO, outline=INDIGO)
+        dibujar_icono(cv, "calendario", 15, 16, BLANCO, 0.85)
+        etiqueta(fecha, f"{date.today():%d-%m-%Y}", 14, INDIGO).pack(side="left", padx=(8, 12))
+
+        # --- tarjetas de resumen, repartidas en columnas iguales ---------------
+        if es_admin:
+            reservas = self.app.reservas.listar_todas()
+            confirmadas = [r for r in reservas if r["estado"] == "CONFIRMADA"]
             datos = [("pin", len(self.app.destinos.listar()), "Destinos registrados", "teal_suave"),
                      ("maleta", len(self.app.paquetes.listar_todos()), "Paquetes creados", "indigo_suave"),
-                     ("ticket", len(reservas), "Reservas confirmadas", "teal_solido"),
-                     ("dinero", formatear_monto(sum(r["monto_total"] for r in reservas)), "Ventas confirmadas",
-                      "indigo_suave")]
+                     ("ticket", len(confirmadas), "Reservas confirmadas", "teal_solido"),
+                     ("dinero", formatear_monto(sum(r["monto_total"] for r in confirmadas)), "Ventas confirmadas",
+                      "indigo_solido")]
         else:
-            propias = [r for r in self.app.reservas.historial_cliente(self.app.usuario.id_usuario)
-                       if r["estado"] == "CONFIRMADA"]
+            reservas = self.app.reservas.historial_cliente(self.app.usuario.id_usuario)
+            confirmadas = [r for r in reservas if r["estado"] == "CONFIRMADA"]
+            futuras = sorted(r["fecha_inicio"] for r in confirmadas if r["fecha_inicio"] >= date.today().isoformat())
+            proximo = date.fromisoformat(futuras[0]).strftime("%d-%m-%Y") if futuras else "Sin viajes"
             datos = [("maleta", len(self.app.paquetes.listar_disponibles()), "Paquetes disponibles", "teal_suave"),
-                     ("ticket", len(propias), "Mis reservas activas", "indigo_suave"),
-                     ("dinero", formatear_monto(sum(r["monto_total"] for r in propias)), "Total reservado",
-                      "teal_solido")]
-        for icono, numero, leyenda, estilo in datos:
-            TarjetaDato(fila, icono, numero, leyenda, estilo).pack(side="left", padx=(0, 18))
+                     ("ticket", len(confirmadas), "Mis reservas activas", "indigo_suave"),
+                     ("calendario", proximo, "Próximo viaje", "teal_solido"),
+                     ("dinero", formatear_monto(sum(r["monto_total"] for r in confirmadas)), "Total reservado",
+                      "indigo_solido")]
+        fila = tk.Frame(cuerpo, bg=FONDO)
+        fila.pack(fill="x", pady=(18, 18))
+        for col, (icono, valor, leyenda, estilo) in enumerate(datos):
+            fila.columnconfigure(col, weight=1, uniform="tarjetas")
+            TarjetaResumen(fila, icono, valor, leyenda, estilo).grid(
+                row=0, column=col, sticky="ew", padx=(0 if col == 0 else 8, 0 if col == len(datos) - 1 else 8))
 
+        # --- dos paneles del mismo ancho ---------------------------------------
         inferior = tk.Frame(cuerpo, bg=FONDO)
-        inferior.pack(fill="both", expand=True, pady=(20, 0))
-        caja = panel(inferior)
-        caja.pack(side="left", anchor="n")
-        etiqueta(caja, "Ocupación de paquetes", 15, TEXTO, True, bg=BLANCO).pack(anchor="w", padx=18, pady=(14, 0))
-        barras = tk.Frame(caja, bg=BLANCO)
-        barras.pack(padx=12, pady=8)
-        paquetes = (self.app.paquetes.listar_todos() if self.app.usuario.es_admin()
-                    else self.app.paquetes.listar_disponibles())[:5]
+        inferior.pack(fill="both", expand=True)
+        inferior.columnconfigure(0, weight=1, uniform="paneles")
+        inferior.columnconfigure(1, weight=1, uniform="paneles")
+        inferior.rowconfigure(0, weight=1)
+
+        izquierda = panel(inferior)
+        izquierda.grid(row=0, column=0, sticky="nsew", padx=(0, 9))
+        titulo = tk.Frame(izquierda, bg=BLANCO)
+        titulo.pack(fill="x", padx=20, pady=(16, 0))
+        etiqueta(titulo, "Ocupación de paquetes", 16, TEXTO, True, bg=BLANCO).pack(side="left")
+        etiqueta(titulo, "cupos reservados", 12, GRIS_TEXTO, bg=BLANCO).pack(side="right")
+        barras = tk.Frame(izquierda, bg=BLANCO)
+        barras.pack(expand=True, pady=(4, 10))
+        paquetes = (self.app.paquetes.listar_todos() if es_admin else self.app.paquetes.listar_disponibles())[:4]
         if not paquetes:
-            etiqueta(barras, "Aún no hay paquetes.", 13, GRIS_TEXTO, bg=BLANCO).pack(padx=20, pady=40)
+            etiqueta(barras, "Aún no hay paquetes.", 14, GRIS_TEXTO, bg=BLANCO).pack(pady=60)
         for i, p in enumerate(paquetes):
             ocupacion = 100 * p.cupos_reservados / p.cupos_totales
-            BarraOcupacion(barras, ocupacion, p.nombre, "indigo" if i % 2 == 0 else "teal").pack(side="left")
+            BarraOcupacion(barras, ocupacion, p.nombre, "indigo" if i % 2 == 0 else "teal").pack(side="left", padx=4)
 
-        notas = tk.Frame(inferior, bg=FONDO)
-        notas.pack(side="left", fill="both", expand=True, padx=(18, 0))
-        Aviso(notas, "ok", "Acceso protegido",
-              "Contraseñas guardadas con hash bcrypt y bloqueo al tercer intento fallido.", ancho=470).pack(anchor="w")
-        Aviso(notas, "info", "Datos persistentes",
-              "Toda la información se guarda en SQLite con consultas parametrizadas.", ancho=470).pack(
-            anchor="w", pady=12)
-        texto = ("Desde 'Paquetes' puedes crear combinaciones de destinos; el costo se calcula solo."
-                 if self.app.usuario.es_admin() else
-                 "Elige un paquete en 'Paquetes' y reserva; verás el total antes de confirmar.")
-        Aviso(notas, "info", "Siguiente paso", texto, ancho=470).pack(anchor="w")
-        etiqueta(notas, "Últimas reservas", 15, TEXTO, True).pack(anchor="w", pady=(16, 6))
-        marco, tabla = crear_tabla(notas, [("paquete", "Paquete", 170, "w"), ("personas", "Pers.", 60, "center"),
-                                           ("monto", "Monto", 110, "e"), ("estado", "Estado", 110, "center")], alto=4)
-        marco.pack(anchor="w", fill="x")
-        if self.app.usuario.es_admin():
-            ultimas = self.app.reservas.listar_todas()[:4]
-        else:
-            ultimas = self.app.reservas.historial_cliente(self.app.usuario.id_usuario)[:4]
-        for r in ultimas:
+        derecha = tk.Frame(inferior, bg=FONDO)
+        derecha.grid(row=0, column=1, sticky="nsew", padx=(9, 0))
+        caja = panel(derecha)
+        caja.pack(fill="both", expand=True)
+        titulo = tk.Frame(caja, bg=BLANCO)
+        titulo.pack(fill="x", padx=20, pady=(16, 10))
+        etiqueta(titulo, "Últimas reservas", 16, TEXTO, True, bg=BLANCO).pack(side="left")
+        destino = "Reservas" if es_admin else "Mis reservas"
+        if destino in self.vista.pestanas:
+            enlace = etiqueta(titulo, "Ver todas  ›", 13, INDIGO, bg=BLANCO, cursor="hand2")
+            enlace.pack(side="right")
+            enlace.bind("<Button-1>", lambda e: self.vista.ir_a(destino))
+        contenedor = tk.Frame(caja, bg=BLANCO)
+        contenedor.pack(fill="both", expand=True, padx=16, pady=(0, 16))
+        marco, tabla = crear_tabla(contenedor, [("paquete", "Paquete", 170, "w"), ("personas", "Pers.", 60, "center"),
+                                                ("monto", "Monto", 110, "e"), ("estado", "Estado", 120, "center")],
+                                   alto=4)
+        marco.pack(fill="both", expand=True)
+        for columna in ("personas", "monto", "estado"):
+            tabla.column(columna, stretch=False)
+        for r in reservas[:5]:
             tabla.insert("", "end", tags=(r["estado"].lower(),), values=(
                 r["paquete"], r["cantidad_personas"], formatear_monto(r["monto_total"]), r["estado"]))
         mostrar_vacio(tabla, "Todavía no hay reservas.")
+
+        # --- llamada a la acción -------------------------------------------------
+        accion = tk.Frame(cuerpo, bg=TEAL_SUAVE, highlightthickness=1, highlightbackground=TEAL_BORDE)
+        accion.pack(fill="x", pady=(18, 0))
+        bloque = Lienzo(accion, width=64, height=64, bg=TEAL, highlightthickness=0)
+        bloque.pack(side="left")
+        dibujar_icono(bloque, "candado" if es_admin else "avion", 32, 33, BLANCO, 1.3)
+        textos = tk.Frame(accion, bg=TEAL_SUAVE)
+        textos.pack(side="left", padx=16)
+        if es_admin:
+            titulo_txt, texto_txt, boton_txt, ir = ("Acceso protegido con bcrypt",
+                                                    "Crea paquetes combinando destinos: el costo se calcula solo.",
+                                                    "Crear paquete", "Paquetes")
+        else:
+            titulo_txt, texto_txt, boton_txt, ir = ("¿Listo para tu próximo viaje?",
+                                                    "Elige un paquete y verás el total antes de confirmar.",
+                                                    "Ver paquetes", "Paquetes")
+        etiqueta(textos, titulo_txt, 15, TEAL_OSC, True).pack(anchor="w")
+        etiqueta(textos, texto_txt, 13, TEAL_OSC).pack(anchor="w")
+        Boton(accion, boton_txt, lambda: self.vista.ir_a(ir), "teal", ancho=150, alto=40, bg=TEAL_SUAVE).pack(
+            side="right", padx=14)
 
 
 class PestanaDestinos(Pestana):
@@ -833,8 +1074,8 @@ class PestanaDestinos(Pestana):
         if self.actual is None:
             self.vista.aviso("info", "Selecciona un destino", "Elige un destino de la tabla para eliminarlo.")
             return
-        if not messagebox.askyesno("Eliminar destino", f"¿Eliminar '{self.actual.nombre}'?\n"
-                                                         "Esta acción no se puede deshacer."):
+        if not confirmar(self, "Eliminar destino", f"Se eliminará '{self.actual.nombre}'. "
+                                                    "Esta acción no se puede deshacer.", "Eliminar", peligro=True):
             return
         nombre = self.actual.nombre
         if self.vista.ejecutar(lambda: self.app.destinos.eliminar(self.actual.id_destino)):
@@ -1012,8 +1253,8 @@ class PestanaPaquetes(Pestana):
         if self.actual is None:
             self.vista.aviso("info", "Selecciona un paquete", "Elige un paquete de la tabla para eliminarlo.")
             return
-        if not messagebox.askyesno("Eliminar paquete", f"¿Eliminar '{self.actual.nombre}'?\n"
-                                                         "Esta acción no se puede deshacer."):
+        if not confirmar(self, "Eliminar paquete", f"Se eliminará '{self.actual.nombre}'. "
+                                                    "Esta acción no se puede deshacer.", "Eliminar", peligro=True):
             return
         nombre = self.actual.nombre
         if self.vista.ejecutar(lambda: self.app.paquetes.eliminar(self.actual.id_paquete)):
@@ -1032,7 +1273,7 @@ class PestanaPaquetes(Pestana):
         self.lbl_fechas.pack(anchor="w")
         self.zona_chips = tk.Frame(self.form, bg=BLANCO)
         self.zona_chips.pack(fill="x", pady=(10, 0))
-        self.barra = tk.Canvas(self.form, width=360, height=46, bg=BLANCO, highlightthickness=0)
+        self.barra = Lienzo(self.form, width=360, height=46, bg=BLANCO, highlightthickness=0)
         self.barra.pack(anchor="w", pady=(10, 0))
         self.lbl_costo = etiqueta(self.form, "", 13, TEXTO)
         self.lbl_costo.pack(anchor="w", pady=(6, 0))
@@ -1089,8 +1330,8 @@ class PestanaPaquetes(Pestana):
             if not paquete.esta_disponible(cantidad):
                 raise ValueError(f"Sin disponibilidad: quedan {paquete.cupos_disponibles} cupos.")
             total = formatear_monto(paquete.calcular_costo() * cantidad)
-            if not messagebox.askyesno("Confirmar reserva",
-                                       f"{paquete.nombre}\n{cantidad} persona(s)\nTotal: {total}\n\n¿Confirmar?"):
+            if not confirmar(self, "Confirmar reserva",
+                             f"{paquete.nombre} · {cantidad} persona(s)\nTotal a pagar: {total}", "Reservar"):
                 return False
             return self.app.reservas.crear_reserva(self.app.usuario, paquete, cantidad)
         reserva = self.vista.ejecutar(accion)
@@ -1171,7 +1412,8 @@ class PestanaMisReservas(Pestana):
         if id_reserva is None:
             self.vista.aviso("info", "Selecciona una reserva", "Elige una reserva de la tabla para cancelarla.")
             return
-        if not messagebox.askyesno("Cancelar reserva", f"¿Cancelar la reserva N° {id_reserva}?"):
+        if not confirmar(self, "Cancelar reserva", f"La reserva N° {id_reserva} quedará cancelada y se "
+                                                   "liberarán sus cupos.", "Cancelar reserva", peligro=True):
             return
         if self.vista.ejecutar(lambda: self.app.reservas.cancelar(id_reserva, self.app.usuario),
                                ("Reserva cancelada", f"La reserva N° {id_reserva} fue cancelada y los cupos liberados.")):
